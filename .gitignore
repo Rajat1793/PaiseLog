@@ -1,0 +1,13 @@
+node_modules/
+.expo/
+dist/
+/android/
+*.sqlite*
+*.db
+*.db-shm
+*.db-wal
+*.[cC][sS][vV]
+*.tsv
+.env
+.env.*
+/personal_expense_tracker_roadmap_release_plan.md
