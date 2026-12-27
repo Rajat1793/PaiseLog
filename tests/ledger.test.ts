@@ -84,6 +84,8 @@ test('filters the ledger and counts a card repayment only as a transfer', async 
     .map(({ id }) => id), [purchaseId]);
   assert.deepEqual((await ledger.listTransactions({ ...dateRange, limit: 1, offset: 1 }))
     .map(({ id }) => id), [purchaseId]);
+  await ledger.addTransaction(expense);
+  assert.deepEqual(await ledger.listCategories(), ['Food', 'Salary']);
 });
 
 test('rejects invalid accounts, self transfers, dates, amounts, and unsafe totals', async (t) => {

@@ -2,10 +2,11 @@
   "expo": {
     "name": "Paisalog",
     "slug": "paisalog",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "platforms": ["android"],
     "android": {
       "package": "app.paisalog",
+      "versionCode": 2,
       "allowBackup": false
     }
   }

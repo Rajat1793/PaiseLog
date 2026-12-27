@@ -3,7 +3,7 @@ import { inTransaction, RollbackError, type LedgerConnection } from './connectio
 import { migrate } from './migrations.ts';
 import { validateAmount, validateDate } from './validation.ts';
 
-type FlowType = 'expense' | 'income' | 'transfer';
+export type FlowType = 'expense' | 'income' | 'transfer';
 type SpendNature = 'fixed' | 'variable' | 'one_off';
 type Scope = 'self' | 'household' | 'family_gift' | 'travel';
 
@@ -40,7 +40,7 @@ export interface Account {
   kind: 'credit' | 'debit' | 'upi' | 'cash';
 }
 
-interface LedgerFilters {
+export interface LedgerFilters {
   flowType?: FlowType;
   accountId?: string;
   category?: string;
@@ -102,6 +102,15 @@ export async function createLedger(db: LedgerConnection) {
 
   return {
     listAccounts: () => enqueue(() => db.getAllAsync<Account>('SELECT id, name, kind FROM accounts ORDER BY name', [])),
+
+    listCategories: () => enqueue(async () => {
+      const rows = await db.getAllAsync<{ category: string }>(
+        `SELECT DISTINCT category_std AS category FROM transactions
+         WHERE category_std IS NOT NULL ORDER BY category_std COLLATE NOCASE, category_std`,
+        [],
+      );
+      return rows.map(({ category }) => category);
+    }),
 
     addTransaction(input: TransactionInput): Promise<number> {
       return enqueue(async () => {
