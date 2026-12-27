@@ -7,5 +7,5 @@
     "erasableSyntaxOnly": true,
     "types": ["node"]
   },
-  "include": ["index.ts", "src/**/*.ts", "src/**/*.tsx", "tests/**/*.ts"]
+  "include": ["app.config.ts", "index.ts", "src/**/*.ts", "src/**/*.tsx", "tests/**/*.ts"]
 }

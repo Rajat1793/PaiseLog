@@ -10,4 +10,8 @@ dist/
 *.tsv
 .env
 .env.*
+*.keystore
+*.jks
+*.p12
+play-service-account*.json
 /personal_expense_tracker_roadmap_release_plan.md

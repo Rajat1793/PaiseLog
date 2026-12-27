@@ -1,0 +1,88 @@
+name: Android CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+      PAISALOG_PREVIEW: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+      - name: Set up Java 17
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Generate native preview project
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Configure preview signing
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          PREVIEW_KEYSTORE_BASE64: ${{ secrets.PREVIEW_KEYSTORE_BASE64 }}
+        shell: bash
+        run: |
+          if [[ -z "$PREVIEW_KEYSTORE_BASE64" ]]; then
+            echo "::error::Set PREVIEW_KEYSTORE_BASE64 via the one-time setup in the README."
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$PREVIEW_KEYSTORE_BASE64" | base64 --decode > android/app/debug.keystore
+          keytool -list -keystore android/app/debug.keystore -storepass android -alias androiddebugkey > /dev/null
+
+      - name: Assemble APK
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          sdkmanager --install "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
+          (cd android && ./gradlew --no-daemon --console=plain :app:assembleRelease -PreactNativeArchitectures=arm64-v8a)
+
+      - name: Verify signed preview APK
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          signer=$("$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$apk")
+          actual=$(awk -F ': ' '/certificate SHA-256 digest: / {print $NF}' <<< "$signer" | sort -u)
+          expected=$(keytool -exportcert -keystore android/app/debug.keystore -storepass android -alias androiddebugkey | sha256sum | cut -d' ' -f1)
+          if [[ "$actual" != "$expected" ]]; then
+            echo "::error::APK was not signed with the preview key."
+            exit 1
+          fi
+          package=$("$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$apk")
+          grep -F "package: name='app.paisalog.preview'" <<< "$package"
+          unzip -Z1 "$apk" | grep -Fx assets/index.android.bundle
+          cp "$apk" paisalog-preview.apk
+
+      - name: Upload installable APK
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: paisalog-preview-${{ github.run_number }}-${{ github.run_attempt }}
+          path: paisalog-preview.apk
+          if-no-files-found: error
+          retention-days: 30
