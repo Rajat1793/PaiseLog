@@ -3,11 +3,19 @@
     "name": "Paisalog",
     "slug": "paisalog",
     "version": "0.1.1",
-    "platforms": ["android"],
+    "platforms": [
+      "android"
+    ],
     "android": {
       "package": "app.paisalog",
       "versionCode": 2,
       "allowBackup": false
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "13b9a67f-a61d-45d0-a5de-1a6232df14a3"
+      }
+    },
+    "owner": "rajat17"
   }
 }

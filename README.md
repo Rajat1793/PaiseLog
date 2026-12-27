@@ -44,7 +44,7 @@ From a Bash shell in this repository, with Java's `keytool`, `gh` authenticated,
 )
 ```
 
-The preview APK needs no Expo account. To build a preview in Expo's cloud instead, run `npx eas-cli build --platform android --profile preview` after the EAS setup below, then install it from the link EAS prints.
+The preview APK needs no Expo account. To build a preview in Expo's cloud instead, run `npx eas-cli@latest build --platform android --profile preview` after the EAS setup below, then install it from the link EAS prints.
 
 ## Release to Google Play
 
@@ -52,7 +52,7 @@ The **Play Release** workflow builds a signed Android App Bundle (`.aab`) for `a
 
 ### One-time EAS and Play setup
 
-1. Link the Expo project: run `npx eas-cli login`, then `npx eas-cli init`, and commit the `owner` and `extra.eas.projectId` it adds to `app.json`. If it can't edit the config automatically, copy the values it prints into the `expo` object in `app.json`.
+1. Link the Expo project: run `npx eas-cli@latest login`, then `npx eas-cli@latest init`, and commit the `owner` and `extra.eas.projectId` it adds to `app.json`. If it can't edit the config automatically, copy the values it prints into the `expo` object in `app.json`.
 2. Create an access token at **expo.dev → Account settings → Access tokens**, then run `gh secret set EXPO_TOKEN`.
 3. Run **Actions → Play Release → Run workflow** with **submit** cleared. Download the `.aab` from the EAS link in the run summary.
 4. In Google Play Console, create the app with package `app.paisalog`, enroll in Play App Signing, and upload that `.aab` to **Testing → Internal testing** by hand. Google Play only accepts API uploads after the first manual upload.
