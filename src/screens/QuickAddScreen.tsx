@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react';
 import { Keyboard, ScrollView, Text, View } from 'react-native';
-import type { Account, FlowType, Ledger } from '../db/ledger.ts';
+import { spendNatures, type Account, type FlowType, type Ledger } from '../db/ledger.ts';
 import { CASH_ACCOUNT_ID } from '../db/seedCards.ts';
 import { Button, Chip, ChoiceField, ErrorNotice, Field, layout } from '../ui/controls.tsx';
-import { flowLabels, formatRupees, localDate } from '../ui/display.ts';
+import { flowLabels, formatRupees, localDate, natureLabels } from '../ui/display.ts';
 import { buildTransaction, type EntryDraft } from '../ui/entry.ts';
 
 const flows: FlowType[] = ['expense', 'income', 'transfer'];
@@ -20,7 +20,7 @@ export function QuickAddScreen({ ledger, accounts, onBusyChange, onSaved }: {
 }) {
   const [draft, setDraft] = useState<EntryDraft>(() => ({
     flowType: 'expense', amount: '', occurredOn: localDate(new Date()), accountId: CASH_ACCOUNT_ID,
-    destinationAccountId: '', category: '', note: '',
+    destinationAccountId: '', category: '', note: '', spendNature: '',
   }));
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -97,6 +97,15 @@ export function QuickAddScreen({ ledger, accounts, onBusyChange, onSaved }: {
                   }
                 }} />)}
             </View>
+            {draft.flowType === 'expense' && <>
+              <Text style={layout.muted}>Spend nature (optional; untagged expenses appear in Review)</Text>
+              <View style={layout.row}>
+                {spendNatures.map((nature) => <Chip key={nature} label={natureLabels[nature]} disabled={saving}
+                  selected={draft.spendNature === nature} onPress={() => {
+                    if (!locked.current) change('spendNature', draft.spendNature === nature ? '' : nature);
+                  }} />)}
+              </View>
+            </>}
           </>
         )}
         {error !== '' && <ErrorNotice message={error} />}

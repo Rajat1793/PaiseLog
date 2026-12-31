@@ -1,11 +1,14 @@
 # Paisalog
 
-Paisalog is an Android-first personal expense tracker built with Expo and React Native. Version 0.1.1 adds Android screens for the local SQLite ledger, quick entry, and Monefy import. There is no server, account sign-in, or automatic backup.
+Paisalog is an Android-first personal expense tracker built with Expo and React Native. Version 0.2.0 adds card fee-waiver tracking, spend-nature insights, and a review queue on top of the local SQLite ledger, quick entry, and Monefy import. There is no server, account sign-in, or automatic backup.
 
 ## Use the app
 
-- **Add:** Enter an amount, tap a category preset or type a category, and save. Expenses default to Cash and today's date. Choose **Income** to record incoming money or **Transfer** to move money between two different accounts.
+- **Add:** Enter an amount, tap a category preset or type a category, and save. Expenses default to Cash and today's date, and can optionally be tagged Fixed, Variable, or One-off. Choose **Income** to record incoming money or **Transfer** to move money between two different accounts.
 - **Ledger:** Browse newest-first, load older entries, or filter by flow, account, category, and inclusive date range. Expense totals use the active filters but never include transfers or income.
+- **Insights:** See each card's fee-waiver progress for its current fee year: amount spent, amount still needed, the monthly pace required, whether you are ahead of or behind schedule, and this month against a twelfth of the target. Below that, spending for a chosen period is split into Fixed, Variable, One-off, and Untagged, with a month-by-month chart and top categories. Turn One-off off to see your underlying spending without spikes.
+- **Review:** Tag untagged expenses, largest first; the default view shows expenses of ₹5,000 or more. Choose a spend nature, optionally a scope, and the card actually used. Monefy imports are all recorded as Cash, so moving them to the right card makes the waiver figures accurate. You can apply the nature and scope (not the card) to every other untagged expense in the same category.
+- **Cards:** Rename the generic accounts to your own card names, which are stored only on the device, and set a credit card's annual spend target and fee-year start (DD-MM). Only expenses on that card count toward the target; bill payments and other transfers do not, and refunds are not subtracted.
 - **Import:** Choose a Monefy CSV with the Android file picker, preview the new and duplicate counts, then confirm. The CSV is read on-device; nothing is uploaded. Changing the date order or delimiter requires a new preview.
 
 ## Verify locally
@@ -48,22 +51,22 @@ The preview APK needs no Expo account. To build a preview in Expo's cloud instea
 
 ## Release to Google Play
 
-The **Play Release** workflow builds a signed Android App Bundle (`.aab`) for `app.paisalog` on EAS Build. EAS manages the upload key and increments `versionCode` automatically. The workflow then submits the bundle to the Google Play **internal** testing track as a draft. It runs when you push a `v*` tag that matches `version` in `app.json` (for example `git tag v0.1.1 && git push origin v0.1.1`). You can also run **Actions → Play Release → Run workflow** and clear **submit** to build only.
+Expo project `@rajat17/paisalog` is linked, and `EXPO_TOKEN` is set. Releases are built in the cloud and uploaded to Play Console by hand.
 
-### One-time EAS and Play setup
+For each new version:
 
-1. Link the Expo project: run `npx eas-cli@latest login`, then `npx eas-cli@latest init`, and commit the `owner` and `extra.eas.projectId` it adds to `app.json`. If it can't edit the config automatically, copy the values it prints into the `expo` object in `app.json`.
-2. Create an access token at **expo.dev → Account settings → Access tokens**, then run `gh secret set EXPO_TOKEN`.
-3. Run **Actions → Play Release → Run workflow** with **submit** cleared. Download the `.aab` from the EAS link in the run summary.
-4. In Google Play Console, create the app with package `app.paisalog`, enroll in Play App Signing, and upload that `.aab` to **Testing → Internal testing** by hand. Google Play only accepts API uploads after the first manual upload.
-5. In Google Cloud, create a service account for the Play project, create a JSON key, and enable the Google Play Android Developer API. Then in Play Console, under **Users and permissions**, invite the service account email with release permissions for Paisalog.
-6. Store the key as a secret, then delete the local copy: `gh secret set PLAY_SERVICE_ACCOUNT_JSON < key.json`.
+1. Raise `version` in `app.json` and `package.json` (for example `0.2.0` → `0.2.1`), commit, and push to `main`.
+2. Tag the release and push the tag: `git tag v0.2.1 && git push origin v0.2.1`. The tag must match `version`, or the workflow stops.
+3. Open **Actions → Play Release** and wait for the run, which usually takes 10 to 40 minutes. EAS signs the bundle and increments `versionCode` automatically. You never edit `versionCode` for Play.
+4. In the run summary, open the **AAB** link and download the `.aab`. All builds are also listed at <https://expo.dev/accounts/rajat17/projects/paisalog/builds>.
+5. In [Play Console](https://play.google.com/console), open Paisalog → **Test and release → Testing → Internal testing → Create new release**. Upload the `.aab`, add release notes, then **Next → Save → Send for review / Roll out**.
+6. Testers on the internal track get the update from the Play Store. Promote it to closed, open, or production testing when ready.
 
-Later tags build and submit automatically. If `PLAY_SERVICE_ACCOUNT_JSON` is missing, the workflow builds the bundle and skips submission. Submissions stay drafts until you roll them out in Play Console. After the app's first review, change `releaseStatus` in [`eas.json`](./eas.json) to `completed` to publish to internal testers automatically.
+You can also start a build without a tag from **Actions → Play Release → Run workflow**. Leave **submit** cleared for a manual upload. To automate uploads later, add a Google Play service-account key as the `PLAY_SERVICE_ACCOUNT_JSON` secret and tick **submit**. [`eas.json`](./eas.json) then sends the bundle to the internal track as a draft.
 
 ## Ledger
 
-Call `openLedger()` from [`src/db/client.ts`](./src/db/client.ts). It opens the app-private database and applies migrations before exposing account and category lookup, transaction creation, filtered listing, expense totals, and import preview/commit. New ledgers seed generic account labels, not personal account details. Dates are local calendar days (`YYYY-MM-DD`), amounts are positive integer paise, and a transfer has one source and one distinct destination. A transfer appears in both account filters but never in expense totals. The data layer accepts spend-nature, scope, and billing-cycle fields, but the UI does not capture them yet. Card analytics, transaction editing, and backup/restore are not in this release.
+Call `openLedger()` from [`src/db/client.ts`](./src/db/client.ts). It opens the app-private database and applies migrations before exposing account and category lookup, transaction creation, filtered listing, expense totals, and import preview/commit. New ledgers seed generic account labels, not personal account details. Dates are local calendar days (`YYYY-MM-DD`), amounts are positive integer paise, and a transfer has one source and one distinct destination. A transfer appears in both account filters but never in expense totals. Expenses carry an optional spend nature (`fixed`, `variable`, `one_off`) and scope; untagged expenses feed the review queue. Migration 2 adds per-card waiver goals, used by `waiverProgress(today)`. `spendByNature` and `spendBreakdown` power Insights. General transaction editing, auto-tagging rules, and backup/restore are not in this release.
 
 ## Historical Monefy import
 

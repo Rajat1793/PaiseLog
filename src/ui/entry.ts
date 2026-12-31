@@ -1,5 +1,5 @@
-import type { FlowType, LedgerFilters, TransactionInput } from '../db/ledger.ts';
-import { validateAmount, validateDate } from '../db/validation.ts';
+import type { FlowType, LedgerFilters, SpendNature, TransactionInput } from '../db/ledger.ts';
+import { calendarDate, validateAmount, validateDate } from '../db/validation.ts';
 
 export interface EntryDraft {
   amount: string;
@@ -9,13 +9,19 @@ export interface EntryDraft {
   category: string;
   note: string;
   flowType: FlowType;
+  spendNature?: SpendNature | '';
+}
+
+export function parseRupees(text: string): number {
+  const amount = /^(\d+)(?:\.(\d{1,2}))?$/.exec(text.trim());
+  if (!amount) throw new Error('Enter a rupee amount with up to two decimal places, such as 25.50.');
+  const paise = Number(`${amount[1]}${(amount[2] ?? '').padEnd(2, '0')}`);
+  validateAmount(paise);
+  return paise;
 }
 
 export function buildTransaction(draft: EntryDraft): TransactionInput {
-  const amount = /^(\d+)(?:\.(\d{1,2}))?$/.exec(draft.amount.trim());
-  if (!amount) throw new Error('Enter a rupee amount with up to two decimal places, such as 25.50.');
-  const amountPaise = Number(`${amount[1]}${(amount[2] ?? '').padEnd(2, '0')}`);
-  validateAmount(amountPaise);
+  const amountPaise = parseRupees(draft.amount);
   const occurredOn = draft.occurredOn.trim();
   validateDate(occurredOn);
   if (!draft.accountId) throw new Error('Select an account.');
@@ -30,7 +36,10 @@ export function buildTransaction(draft: EntryDraft): TransactionInput {
   }
   const category = draft.category.trim();
   if (!category) throw new Error('Enter a category or choose a preset.');
-  return { ...common, flowType: draft.flowType, category };
+  return {
+    ...common, flowType: draft.flowType, category,
+    ...(draft.flowType === 'expense' && draft.spendNature ? { spendNature: draft.spendNature } : {}),
+  };
 }
 
 export function appliedFilters(draft: LedgerFilters): LedgerFilters {
@@ -40,4 +49,12 @@ export function appliedFilters(draft: LedgerFilters): LedgerFilters {
   if (through) validateDate(through);
   if (from && through && from > through) throw new Error('The start date must be on or before the end date.');
   return { ...draft, from, through };
+}
+
+export function parseDayMonth(text: string): { day: number; month: number } {
+  const match = /^(\d{1,2})[-/](\d{1,2})$/.exec(text.trim());
+  const day = Number(match?.[1]);
+  const month = Number(match?.[2]);
+  if (!match || !calendarDate(2000, month, day)) throw new Error('Enter the fee-year start as DD-MM, such as 01-04.');
+  return { day, month };
 }

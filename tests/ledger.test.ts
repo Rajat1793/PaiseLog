@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
 import type { LedgerConnection } from '../src/db/connection.ts';
 import { createLedger, type TransactionInput } from '../src/db/ledger.ts';
+import { SCHEMA_VERSION } from '../src/db/migrations.ts';
 
 function connect(t: TestContext, path = ':memory:') {
   const sqlite = new DatabaseSync(path, { enableForeignKeyConstraints: false });
@@ -47,7 +48,7 @@ test('initializes and reopens a persistent database without reseeding or losing 
       const ledger = await createLedger(db);
       assert.equal((await ledger.listAccounts()).length, 7);
       assert.equal(await ledger.expenseTotal(), expense.amountPaise);
-      assert.equal(sqlite.prepare('SELECT version FROM schema_meta').get()?.version, 1);
+      assert.equal(sqlite.prepare('SELECT version FROM schema_meta').get()?.version, SCHEMA_VERSION);
       sqlite.exec('UPDATE schema_meta SET version = 99');
       await assert.rejects(createLedger(db), /unsupported.*99/i);
       assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM transactions').get()?.count, 1);
@@ -169,4 +170,110 @@ test('imports comma-grouped rupee amounts as exact paise and rejects incorrect g
   assert.equal((await ledger.importMonefy(grouped)).inserted, 2);
   assert.equal(await ledger.expenseTotal(), 123_405 + 123_456_709);
   assert.equal((await ledger.previewMonefy(csv(makeRow('Thousands', '-1234.05')))).duplicates, 1);
+});
+
+test('upgrades a version 1 ledger in place without losing transactions', async (t) => {
+  const { db, sqlite } = connect(t);
+  const first = await createLedger(db);
+  await first.addTransaction(expense);
+  sqlite.exec('DROP INDEX transactions_review_idx; DROP TABLE waiver_goals; UPDATE schema_meta SET version = 1;');
+  const ledger = await createLedger(db);
+  assert.equal(sqlite.prepare('SELECT version FROM schema_meta').get()?.version, 2);
+  assert.equal(await ledger.expenseTotal(), expense.amountPaise);
+  await ledger.setWaiverGoal({ accountId: 'credit-1', annualTargetPaise: 100, yearStartMonth: 1, yearStartDay: 1 });
+  assert.equal((await ledger.listWaiverGoals()).length, 1);
+});
+
+test('renames accounts and tracks a card waiver from expenses only within the fee year', async (t) => {
+  const { db } = connect(t);
+  const ledger = await createLedger(db);
+  await ledger.renameAccount('credit-1', '  Everyday card ');
+  assert.equal((await ledger.listAccounts()).find(({ id }) => id === 'credit-1')?.name, 'Everyday card');
+  await assert.rejects(ledger.renameAccount('credit-1', ' '), /1 to 40/);
+  await assert.rejects(ledger.renameAccount('missing', 'Card'), /unknown account/i);
+
+  const goal = { accountId: 'credit-1', annualTargetPaise: 20_000_000, yearStartMonth: 4, yearStartDay: 1 };
+  await assert.rejects(ledger.setWaiverGoal({ ...goal, accountId: 'debit-1' }), /credit cards/);
+  await assert.rejects(ledger.setWaiverGoal({ ...goal, yearStartMonth: 2, yearStartDay: 30 }), /fee-year start/);
+  await assert.rejects(ledger.setWaiverGoal({ ...goal, annualTargetPaise: 0 }), /annual spend target/);
+  await ledger.setWaiverGoal({ ...goal, annualTargetPaise: 1 });
+  await ledger.setWaiverGoal(goal);
+  assert.deepEqual((await ledger.listWaiverGoals()).map((row) => ({ ...row })), [goal]);
+
+  const card = { ...expense, accountId: 'credit-1' };
+  await Promise.all([
+    ledger.addTransaction({ ...card, occurredOn: '2026-03-31', amountPaise: 900_000 }),
+    ledger.addTransaction({ ...card, occurredOn: '2026-04-01', amountPaise: 5_000_000 }),
+    ledger.addTransaction({ ...card, occurredOn: '2026-12-05', amountPaise: 1_000_000 }),
+    ledger.addTransaction({ ...card, accountId: 'credit-2', amountPaise: 700_000 }),
+    ledger.addTransaction({ flowType: 'transfer', occurredOn: '2026-12-10', amountPaise: 3_000_000,
+      accountId: 'debit-1', destinationAccountId: 'credit-1' }),
+    ledger.addTransaction({ flowType: 'income', occurredOn: '2026-12-11', amountPaise: 400_000,
+      accountId: 'credit-1', category: 'Refund' }),
+  ]);
+  const [progress, ...others] = await ledger.waiverProgress('2026-12-31');
+  assert.equal(others.length, 0);
+  assert.deepEqual(
+    [progress.start, progress.end, progress.spentPaise, progress.remainingPaise, progress.monthSpentPaise, progress.daysLeft],
+    ['2026-04-01', '2027-03-31', 6_000_000, 14_000_000, 1_000_000, 90],
+  );
+  assert.equal(progress.status, 'behind');
+  await ledger.removeWaiverGoal('credit-1');
+  assert.deepEqual(await ledger.waiverProgress('2026-12-31'), []);
+});
+
+test('separates fixed, variable, one-off, and untagged spending so spikes can be excluded', async (t) => {
+  const { db } = connect(t);
+  const ledger = await createLedger(db);
+  await Promise.all([
+    ledger.addTransaction({ ...expense, occurredOn: '2026-07-01', category: 'Rent', amountPaise: 2_000_000, spendNature: 'fixed' }),
+    ledger.addTransaction({ ...expense, occurredOn: '2026-08-01', category: 'Rent', amountPaise: 2_000_000, spendNature: 'fixed' }),
+    ledger.addTransaction({ ...expense, occurredOn: '2026-08-15', category: 'Laptop', amountPaise: 9_000_000, spendNature: 'one_off' }),
+    ledger.addTransaction({ ...expense, occurredOn: '2026-08-20', category: 'Food', amountPaise: 50_000, spendNature: 'variable' }),
+    ledger.addTransaction({ ...expense, occurredOn: '2026-08-21', category: 'Food', amountPaise: 10_000 }),
+    ledger.addTransaction({ flowType: 'transfer', occurredOn: '2026-08-22', amountPaise: 5_000_000,
+      accountId: 'debit-1', destinationAccountId: 'credit-1' }),
+    ledger.addTransaction({ ...expense, occurredOn: '2025-12-31', category: 'Old', amountPaise: 77 }),
+  ]);
+  const range = { from: '2026-01-01', through: '2026-12-31' };
+  assert.deepEqual(await ledger.spendByNature(range),
+    { fixed: 4_000_000, variable: 50_000, one_off: 9_000_000, untagged: 10_000 });
+  const withoutSpikes = await ledger.spendBreakdown(range, ['fixed', 'variable', 'untagged']);
+  assert.equal(withoutSpikes.totalPaise, 4_060_000);
+  assert.deepEqual(withoutSpikes.months, [
+    { month: '2026-07', totalPaise: 2_000_000 }, { month: '2026-08', totalPaise: 2_060_000 },
+  ]);
+  assert.deepEqual(withoutSpikes.categories.map(({ category }) => category), ['Rent', 'Food']);
+  assert.deepEqual((await ledger.spendBreakdown(range, ['one_off'])).categories,
+    [{ category: 'Laptop', totalPaise: 9_000_000 }]);
+  await assert.rejects(ledger.spendBreakdown(range, []), /at least one/);
+});
+
+test('queues untagged expenses by value and classifies one entry or a whole category', async (t) => {
+  const { db } = connect(t);
+  const ledger = await createLedger(db);
+  const [, rentId, , , incomeId] = await Promise.all([
+    ledger.addTransaction({ ...expense, category: 'Rent', amountPaise: 2_000_000, occurredOn: '2026-11-01' }),
+    ledger.addTransaction({ ...expense, category: 'Rent', amountPaise: 2_000_000, occurredOn: '2026-12-01' }),
+    ledger.addTransaction({ ...expense, category: 'Food', amountPaise: 30_000 }),
+    ledger.addTransaction({ ...expense, category: 'Rent', amountPaise: 100, spendNature: 'variable' }),
+    ledger.addTransaction({ flowType: 'income', occurredOn: '2026-12-01', amountPaise: 1, accountId: 'cash', category: 'Pay' }),
+  ]);
+  const high = await ledger.reviewQueue({ minAmountPaise: 500_000 });
+  assert.equal(high.total, 2);
+  assert.equal(high.items[0].id, rentId);
+  assert.equal((await ledger.reviewQueue()).total, 3);
+  assert.equal(await ledger.countUntagged('Rent'), 2);
+
+  assert.equal(await ledger.classifyExpense(rentId, { spendNature: 'fixed', scope: 'household' }, { applyToCategory: true }), 2);
+  assert.deepEqual((await ledger.reviewQueue()).items.map(({ category }) => category), ['Food']);
+  const rents = await ledger.listTransactions({ category: 'Rent' });
+  assert.deepEqual(rents.map(({ spendNature, scope }) => `${spendNature}/${scope}`),
+    ['variable/null', 'fixed/household', 'fixed/household']);
+  const [food] = (await ledger.reviewQueue()).items;
+  await assert.rejects(ledger.classifyExpense(food.id, { spendNature: 'variable', accountId: 'missing' }), /unknown account/i);
+  await ledger.classifyExpense(food.id, { spendNature: 'variable', accountId: 'credit-2' });
+  assert.equal(await ledger.expenseTotal({ accountId: 'credit-2' }), 30_000);
+  await assert.rejects(ledger.classifyExpense(incomeId, { spendNature: 'fixed' }), /only existing expenses/i);
+  await assert.rejects(ledger.classifyExpense(rentId, { spendNature: 'monthly' as never }), /fixed, variable/);
 });

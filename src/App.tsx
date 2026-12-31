@@ -3,14 +3,20 @@ import { ActivityIndicator, BackHandler, KeyboardAvoidingView, StatusBar, StyleS
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { openLedger } from './db/client.ts';
 import type { Account, Ledger } from './db/ledger.ts';
+import { CardsScreen } from './screens/CardsScreen.tsx';
 import { ImportScreen } from './screens/ImportScreen.tsx';
+import { InsightsScreen } from './screens/InsightsScreen.tsx';
 import { LedgerScreen } from './screens/LedgerScreen.tsx';
 import { QuickAddScreen } from './screens/QuickAddScreen.tsx';
+import { ReviewScreen } from './screens/ReviewScreen.tsx';
 import { Button, Chip, ErrorNotice, colors, layout } from './ui/controls.tsx';
 
 const tabs = [
   { id: 'ledger', label: 'Ledger' },
   { id: 'add', label: 'Add' },
+  { id: 'insights', label: 'Insights' },
+  { id: 'review', label: 'Review' },
+  { id: 'cards', label: 'Cards' },
   { id: 'import', label: 'Import' },
 ] as const;
 type Tab = typeof tabs[number]['id'];
@@ -45,6 +51,12 @@ export function App() {
     return () => subscription.remove();
   }, [busy, tab]);
 
+  async function refreshAccounts() {
+    if (load.status !== 'ready') return;
+    const accounts = await load.ledger.listAccounts();
+    setLoad((previous) => previous.status === 'ready' ? { ...previous, accounts } : previous);
+  }
+
   function showLedger(message: string) {
     setNotice(message);
     setTab('ledger');
@@ -76,6 +88,11 @@ export function App() {
             {tab === 'ledger' && <LedgerScreen ledger={load.ledger} accounts={load.accounts} notice={notice} />}
             {tab === 'add' && <QuickAddScreen ledger={load.ledger} accounts={load.accounts}
               onSaved={showLedger} onBusyChange={setBusy} />}
+            {tab === 'insights' && <InsightsScreen ledger={load.ledger} accounts={load.accounts}
+              onReview={() => { setNotice(''); setTab('review'); }} />}
+            {tab === 'review' && <ReviewScreen ledger={load.ledger} accounts={load.accounts} onBusyChange={setBusy} />}
+            {tab === 'cards' && <CardsScreen ledger={load.ledger} accounts={load.accounts}
+              onAccountsChanged={refreshAccounts} onBusyChange={setBusy} />}
             {tab === 'import' && <ImportScreen ledger={load.ledger} onDone={showLedger} onBusyChange={setBusy} />}
           </>}
         </SafeAreaView>

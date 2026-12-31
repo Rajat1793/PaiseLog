@@ -14,6 +14,9 @@ export const colors = {
   tint: '#E3F3EF',
   line: '#C8D6D2',
   danger: '#9C2222',
+  amber: '#F59E0B',
+  amberTint: '#FEF3C7',
+  amberInk: '#8A4B08',
 };
 
 export const layout = StyleSheet.create({

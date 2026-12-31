@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { formatRupees } from '../src/ui/display.ts';
-import { appliedFilters, buildTransaction, type EntryDraft } from '../src/ui/entry.ts';
+import { appliedFilters, buildTransaction, parseDayMonth, type EntryDraft } from '../src/ui/entry.ts';
+import { fillMonths, insightPeriods } from '../src/ui/periods.ts';
 
 const draft: EntryDraft = {
   amount: '12.09', occurredOn: '2026-12-27', accountId: 'cash',
@@ -34,4 +35,28 @@ test('leaves blank dates open-ended and rejects invalid or reversed filter range
     { from: undefined, through: '2026-12-27', flowType: 'transfer' });
   assert.throws(() => appliedFilters({ from: '2026-12-28', through: '2026-12-27' }), /start date/);
   assert.throws(() => appliedFilters({ through: '2026-02-29' }), /valid date/);
+});
+
+test('tags quick-add expenses only when a spend nature is chosen', () => {
+  assert.equal(buildTransaction({ ...draft, spendNature: 'fixed' }).spendNature, 'fixed');
+  assert.equal('spendNature' in buildTransaction({ ...draft, spendNature: '' }), false);
+  assert.equal('spendNature' in buildTransaction({ ...draft, flowType: 'income', spendNature: 'fixed' }), false);
+});
+
+test('parses fee-year start dates and builds month-aligned insight periods across year boundaries', () => {
+  assert.deepEqual(parseDayMonth(' 1-4 '), { day: 1, month: 4 });
+  assert.deepEqual(parseDayMonth('29/02'), { day: 29, month: 2 });
+  for (const value of ['31-04', '00-01', '1-13', '2026-04-01']) assert.throws(() => parseDayMonth(value), /DD-MM/);
+  const periods = Object.fromEntries(insightPeriods('2026-02-14').map(({ id, from, through }) => [id, [from, through]]));
+  assert.deepEqual(periods, {
+    month: ['2026-02-01', '2026-02-28'],
+    'last-month': ['2026-01-01', '2026-01-31'],
+    quarter: ['2025-12-01', '2026-02-28'],
+    year: ['2026-01-01', '2026-12-31'],
+    twelve: ['2025-03-01', '2026-02-28'],
+    all: [undefined, undefined],
+  });
+  assert.deepEqual(fillMonths([{ month: '2026-01', totalPaise: 5 }], '2025-12-01', '2026-02-28'), [
+    { month: '2025-12', totalPaise: 0 }, { month: '2026-01', totalPaise: 5 }, { month: '2026-02', totalPaise: 0 },
+  ]);
 });

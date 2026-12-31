@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       submit:
-        description: Submit the AAB to the Google Play internal track
+        description: Also submit the AAB to the Google Play internal track (needs PLAY_SERVICE_ACCOUNT_JSON)
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: read
@@ -75,10 +75,11 @@ jobs:
             echo "### Paisalog production build"
             echo "- EAS build: \`$id\` (versionCode $version)"
             echo "- AAB: $url"
+            echo "- Download the AAB and upload it in Play Console (see README: Release to Google Play)."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Submit to Google Play internal track
-        if: github.event_name == 'push' || inputs.submit
+        if: github.event_name == 'workflow_dispatch' && inputs.submit
         env:
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           BUILD_ID: ${{ steps.build.outputs.id }}

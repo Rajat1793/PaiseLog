@@ -67,7 +67,22 @@ const migrations = [
     }
     await db.runAsync('INSERT INTO schema_meta (singleton, version) VALUES (1, 0)', []);
   },
+  async (db: LedgerConnection) => {
+    await db.execAsync(`
+      CREATE TABLE waiver_goals (
+        account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+        annual_target_paise INTEGER NOT NULL CHECK (annual_target_paise BETWEEN 1 AND 1000000000000),
+        year_start_month INTEGER NOT NULL CHECK (year_start_month BETWEEN 1 AND 12),
+        year_start_day INTEGER NOT NULL CHECK (year_start_day BETWEEN 1 AND 31)
+      ) STRICT;
+
+      CREATE INDEX transactions_review_idx ON transactions(amount_paise DESC, occurred_on DESC, id DESC)
+        WHERE flow_type = 'expense' AND spend_nature IS NULL;
+    `);
+  },
 ];
+
+export const SCHEMA_VERSION = migrations.length;
 
 export async function migrate(db: LedgerConnection): Promise<void> {
   await db.execAsync('PRAGMA foreign_keys = ON');

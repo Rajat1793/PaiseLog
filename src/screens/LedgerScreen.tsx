@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { ActivityIndicator, FlatList, Keyboard, StyleSheet, Text, View } from 'react-native';
 import type { Account, FlowType, Ledger, LedgerFilters, Transaction } from '../db/ledger.ts';
 import { Button, Chip, ChoiceField, ErrorNotice, Field, colors, layout } from '../ui/controls.tsx';
-import { flowLabels, formatRupees } from '../ui/display.ts';
+import { flowLabels, formatRupees, natureLabels, scopeLabels } from '../ui/display.ts';
 import { appliedFilters } from '../ui/entry.ts';
 
 const flows: FlowType[] = ['expense', 'income', 'transfer'];
@@ -195,6 +195,9 @@ function LedgerResults({ ledger, filters, accountNames, header, filtered }: {
             {item.occurredOn} / {flowLabels[item.flowType]} / {accountNames.get(item.accountId) ?? item.accountId}
             {item.destinationAccountId === null ? '' : ` \u2192 ${accountNames.get(item.destinationAccountId) ?? item.destinationAccountId}`}
           </Text>
+          {item.spendNature !== null && <Text style={styles.tag}>
+            {natureLabels[item.spendNature]}{item.scope === null ? '' : ` / ${scopeLabels[item.scope]}`}
+          </Text>}
           {item.note !== '' && <Text style={layout.text}>{item.note}</Text>}
         </View>
       )}
@@ -226,4 +229,5 @@ const styles = StyleSheet.create({
   stretch: { flexGrow: 1, flexShrink: 1 },
   income: { color: colors.teal },
   separator: { height: 8 },
+  tag: { alignSelf: 'flex-start', overflow: 'hidden', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2, fontSize: 12, fontWeight: '700', color: colors.teal, backgroundColor: colors.tint },
 });
